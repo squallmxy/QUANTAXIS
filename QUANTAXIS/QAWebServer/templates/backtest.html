@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>回测运行 - QUANTAXIS</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1117;color:#e4e4e4;font-size:14px}
+a{color:#00d4ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.back{padding:16px 24px;background:#1a1d27;border-bottom:1px solid #2a2d3a}
+.back a{color:#888;font-size:13px}
+.main{padding:24px;max-width:800px}
+.section-title{font-size:18px;color:#e4e4e4;margin-bottom:20px;padding-bottom:10px;border-bottom:1px solid #2a2d3a}
+.card{background:#1a1d27;border:1px solid #2a2d3a;border-radius:10px;padding:24px;margin-bottom:20px}
+.card h3{color:#888;font-size:12px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px}
+label{display:block;color:#888;font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px}
+input,select,textarea{width:100%;background:#22253a;border:1px solid #2a2d3a;color:#e4e4e4;padding:10px 12px;border-radius:6px;font-size:13px;outline:none;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:#00d4ff}
+textarea{resize:vertical;min-height:100px;font-family:monospace}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.form-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:16px}
+button{background:#00d4ff;color:#0f1117;border:none;cursor:pointer;font-weight:600;padding:10px 24px;border-radius:6px;font-size:14px}
+button:hover{background:#00bce6}
+button:disabled{opacity:0.5;cursor:not-allowed}
+button.danger{background:#f44336;color:#fff}
+button.danger:hover{background:#d32f2f}
+.btn-row{display:flex;gap:12px;margin-top:8px}
+.msg{padding:12px 16px;background:#22253a;border-radius:6px;margin-bottom:16px;color:#888;font-size:13px}
+.console{background:#0a0a0f;border:1px solid #2a2d3a;border-radius:8px;padding:16px;font-family:monospace;font-size:12px;color:#aaa;min-height:200px;max-height:400px;overflow:auto;white-space:pre-wrap;line-height:1.6}
+.console .line-ok{color:#4caf50}
+.console .line-err{color:#f44336}
+.console .line-info{color:#2196f3}
+.status{padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;display:inline-block}
+.status-ready{background:#4caf5022;color:#4caf50}
+.status-running{background:#ff980022;color:#ff9800}
+.status-done{background:#00d4ff22;color:#00d4ff}
+</style>
+</head>
+<body>
+
+<div class="back">
+  <a href="/">&larr; 返回首页</a>
+</div>
+
+<div class="main">
+  <div class="section-title">回测任务提交</div>
+
+  <div class="card">
+    <h3>基本信息</h3>
+    <div class="form-row">
+      <div>
+        <label>策略名称</label>
+        <input id="strategy-name" type="text" placeholder="如: dual_thrust_a2009">
+      </div>
+      <div>
+        <label>代码/合约</label>
+        <input id="strategy-code" type="text" placeholder="如: a2009 或 000001.XSHG">
+      </div>
+    </div>
+    <div class="form-row-3">
+      <div>
+        <label>开始日期</label>
+        <input id="start-date" type="date" value="2020-01-01">
+      </div>
+      <div>
+        <label>结束日期</label>
+        <input id="end-date" type="date" value="2020-12-31">
+      </div>
+      <div>
+        <label>频率</label>
+        <select id="frequency">
+          <option value="1min">1 分钟</option>
+          <option value="5min" selected>5 分钟</option>
+          <option value="15min">15 分钟</option>
+          <option value="30min">30 分钟</option>
+          <option value="1hour">1 小时</option>
+          <option value="day">日线</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>参数配置</h3>
+    <div class="form-row">
+      <div>
+        <label>持仓手数</label>
+        <input id="volume" type="number" value="1" min="1">
+      </div>
+      <div>
+        <label>初始资金</label>
+        <input id="init-cash" type="number" value="200000" min="10000">
+      </div>
+    </div>
+    <div>
+      <label>备注 / 命令备注</label>
+      <input id="comment" type="text" placeholder="可选备注信息">
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button id="btn-run" onclick="runBacktest()">▶ 运行回测</button>
+    <button class="danger" onclick="clearConsole()">清空输出</button>
+  </div>
+</div>
+
+<div class="main" style="max-width:900px">
+  <div class="section-title">
+    控制台输出
+    <span id="run-status" class="status status-ready">就绪</span>
+  </div>
+  <div class="console" id="console"></div>
+</div>
+
+<script>
+let ws = null;
+let running = false;
+
+function log(text, type='info') {
+  const con = document.getElementById('console');
+  const span = document.createElement('span');
+  span.className = 'line-' + (type === 'error' ? 'err' : type === 'ok' ? 'ok' : type === 'info' ? 'info' : '');
+  span.textContent = text + '\n';
+  con.appendChild(span);
+  con.scrollTop = con.scrollHeight;
+}
+
+function setStatus(s) {
+  const el = document.getElementById('run-status');
+  el.textContent = s;
+  if (s === '运行中') {
+    el.className = 'status status-running';
+    document.getElementById('btn-run').disabled = true;
+  } else if (s === '完成') {
+    el.className = 'status status-done';
+    document.getElementById('btn-run').disabled = false;
+  } else {
+    el.className = 'status status-ready';
+    document.getElementById('btn-run').disabled = false;
+  }
+}
+
+function clearConsole() {
+  document.getElementById('console').innerHTML = '';
+  setStatus('就绪');
+}
+
+function buildCommand() {
+  const name   = document.getElementById('strategy-name').value.trim() || 'strategy';
+  const code   = document.getElementById('strategy-code').value.trim() || 'a2009';
+  const start  = document.getElementById('start-date').value || '2020-01-01';
+  const end    = document.getElementById('end-date').value || '2020-12-31';
+  const freq   = document.getElementById('frequency').value;
+  const volume = document.getElementById('volume').value || '1';
+  const cash   = document.getElementById('init-cash').value || '200000';
+  const comment = document.getElementById('comment').value.trim();
+
+  // 构造回测命令（示例，可按实际策略格式调整）
+  const cmd = [
+    'quantaxis',
+    '--strategy', name,
+    '--code', code,
+    '--start', start,
+    '--end', end,
+    '--freq', freq,
+    '--volume', volume,
+    '--cash', cash,
+    comment ? '--comment', comment : ''
+  ].filter(Boolean).join(' ');
+
+  return cmd;
+}
+
+function runBacktest() {
+  if (running) return;
+  const cmd = buildCommand();
+  log('提交命令: ' + cmd, 'info');
+
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/command/runbacktest');
+
+  ws.onopen = () => {
+    running = true;
+    setStatus('运行中');
+    log('[连接已建立] 等待回测输出…', 'ok');
+    ws.send(cmd);
+  };
+
+  ws.onmessage = (evt) => {
+    try {
+      const data = typeof evt.data === 'string' ? JSON.parse(evt.data) : evt.data;
+      if (typeof data === 'object') {
+        log(JSON.stringify(data), 'info');
+      } else {
+        log(String(data), 'info');
+      }
+    } catch {
+      log(String(evt.data), 'info');
+    }
+  };
+
+  ws.onerror = (e) => {
+    log('[WebSocket 错误] ' + JSON.stringify(e), 'error');
+    running = false;
+    setStatus('就绪');
+  };
+
+  ws.onclose = () => {
+    log('[连接已关闭] 回测结束', 'ok');
+    running = false;
+    setStatus('完成');
+  };
+}
+
+// 页面离开时关闭连接
+window.addEventListener('beforeunload', () => { if (ws) ws.close(); });
+</script>
+</body>
+</html>

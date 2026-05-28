@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QIFI 账户管理 - QUANTAXIS</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #0f1117;
+  color: #e4e4e4;
+  font-size: 14px;
+}
+a { color: #00d4ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.back { padding: 16px 24px; background: #1a1d27; border-bottom: 1px solid #2a2d3a; }
+.back a { color: #888; font-size: 13px; }
+
+/* ---------- layout ---------- */
+.layout { display: flex; min-height: calc(100vh - 53px); }
+.sidebar {
+  width: 220px;
+  background: #1a1d27;
+  border-right: 1px solid #2a2d3a;
+  padding: 20px 0;
+  flex-shrink: 0;
+}
+.sidebar h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #555;
+  padding: 0 20px 10px;
+}
+.sidebar a {
+  display: block;
+  padding: 10px 20px;
+  color: #aaa;
+  font-size: 14px;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+}
+.sidebar a:hover { background: #22253a; color: #e4e4e4; }
+.sidebar a.active { border-left-color: #00d4ff; background: #22253a; color: #00d4ff; }
+
+.main { flex: 1; padding: 24px; overflow: auto; }
+.section { display: none; }
+.section.active { display: block; }
+
+/* ---------- cards ---------- */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.card {
+  background: #1a1d27;
+  border: 1px solid #2a2d3a;
+  border-radius: 10px;
+  padding: 20px;
+}
+.card .label { font-size: 12px; color: #666; margin-bottom: 6px; }
+.card .value { font-size: 22px; font-weight: 600; color: #e4e4e4; }
+.card .value.positive { color: #4caf50; }
+.card .value.negative { color: #f44336; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; background: #1a1d27; border-radius: 8px; overflow: hidden; }
+th, td { padding: 10px 16px; text-align: left; border-bottom: 1px solid #2a2d3a; }
+th { background: #22253a; color: #888; font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #22253a; }
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.badge-buy  { background: #4caf5022; color: #4caf50; }
+.badge-sell { background: #f4433622; color: #f44336; }
+.badge-open  { background: #2196f322; color: #2196f3; }
+.badge-close { background: #ff980022; color: #ff9800; }
+
+/* ---------- charts ---------- */
+canvas { max-width: 100%; }
+
+/* ---------- section headers ---------- */
+.section-title { font-size: 18px; color: #e4e4e4; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #2a2d3a; }
+
+/* ---------- select / input ---------- */
+select, input, button {
+  background: #22253a;
+  border: 1px solid #2a2d3a;
+  color: #e4e4e4;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+}
+select:focus, input:focus { border-color: #00d4ff; }
+button {
+  background: #00d4ff;
+  color: #0f1117;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:hover { background: #00bce6; }
+button.danger { background: #f44336; color: #fff; }
+button.danger:hover { background: #d32f2f; }
+.toolbar { margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.msg { padding: 12px 16px; background: #22253a; border-radius: 6px; margin-bottom: 16px; color: #888; font-size: 13px; }
+
+/* ---------- loader ---------- */
+.loading { text-align: center; padding: 40px; color: #555; }
+</style>
+</head>
+<body>
+
+<div class="back">
+  <a href="/">&larr; 返回首页</a>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+    <h3>QIFI 管理</h3>
+    <a class="active" data-sec="accounts">账户概览</a>
+    <a data-sec="detail">账户详情</a>
+    <a data-sec="holdings">持仓面板</a>
+    <a data-sec="trades">交易历史</a>
+    <a data-sec="profit">月度盈亏</a>
+    <a data-sec="portfolio">投资组合</a>
+  </div>
+
+  <div class="main">
+
+    <!-- 账户概览 -->
+    <div class="section active" id="sec-accounts">
+      <div class="section-title">账户列表</div>
+      <div class="toolbar">
+        <button onclick="loadAccounts()">🔄 刷新</button>
+      </div>
+      <div id="accounts-msg" class="msg" style="display:none"></div>
+      <table id="accounts-table" style="display:none">
+        <thead><tr><th>账户名</th><th>账户 Cookie</th><th>模型</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <!-- 账户详情 -->
+    <div class="section" id="sec-detail">
+      <div class="section-title">账户详情</div>
+      <div class="toolbar">
+        <select id="detail-account"></select>
+        <button onclick="loadAccountDetail()">查询</button>
+      </div>
+      <div class="cards" id="detail-cards"></div>
+    </div>
+
+    <!-- 持仓面板 -->
+    <div class="section" id="sec-holdings">
+      <div class="section-title">持仓面板</div>
+      <div class="toolbar">
+        <select id="holdings-account"></select>
+        <input type="date" id="holdings-day" placeholder="交易日 YYYY-MM-DD">
+        <button onclick="loadHoldings()">查询</button>
+      </div>
+      <div id="holdings-msg" class="msg" style="display:none"></div>
+      <table id="holdings-table" style="display:none">
+        <thead><tr><th>代码</th><th>方向</th><th>开仓价</th><th>数量</th><th>交易日期</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <!-- 交易历史 -->
+    <div class="section" id="sec-trades">
+      <div class="section-title">交易历史</div>
+      <div class="toolbar">
+        <select id="trade-account"></select>
+        <button onclick="loadTrades()">查询</button>
+      </div>
+      <div id="trade-msg" class="msg" style="display:none"></div>
+      <table id="trade-table" style="display:none">
+        <thead><tr><th>时间</th><th>代码</th><th>方向</th><th>开平</th><th>价格</th><th>数量</th><th>手续费</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <!-- 月度盈亏 -->
+    <div class="section" id="sec-profit">
+      <div class="section-title">月度盈亏</div>
+      <div class="toolbar">
+        <select id="profit-account"></select>
+        <button onclick="loadProfit()">查询</button>
+      </div>
+      <div class="cards" id="profit-cards"></div>
+      <canvas id="profit-chart" height="200" style="margin-top:20px;background:#1a1d27;border-radius:8px;padding:16px"></canvas>
+    </div>
+
+    <!-- 投资组合 -->
+    <div class="section" id="sec-portfolio">
+      <div class="section-title">投资组合列表</div>
+      <div class="toolbar">
+        <button onclick="loadPortfolios()">🔄 刷新</button>
+      </div>
+      <div id="portfolio-msg" class="msg" style="display:none"></div>
+      <table id="portfolio-table" style="display:none">
+        <thead><tr><th>组合名</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ---------- nav ----------
+document.querySelectorAll('.sidebar a[data-sec]').forEach(a => {
+  a.addEventListener('click', () => {
+    document.querySelectorAll('.sidebar a').forEach(x => x.classList.remove('active'));
+    a.classList.add('active');
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.getElementById('sec-' + a.dataset.sec).classList.add('active');
+  });
+});
+
+// ---------- shared fetch ----------
+async function api(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+// ---------- load accounts ----------
+async function loadAccounts() {
+  const msg = document.getElementById('accounts-msg');
+  const tbl = document.getElementById('accounts-table');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  tbl.style.display = 'none';
+  try {
+    const data = await api('/qifis?action=accountlist');
+    const accounts = data.res || [];
+    if (!accounts.length) { msg.textContent = '暂无账户'; return; }
+    const tb = tbl.querySelector('tbody');
+    tb.innerHTML = '';
+    // fill selects
+    ['detail-account','holdings-account','trade-account','profit-account'].forEach(id => {
+      const sel = document.getElementById(id);
+      sel.innerHTML = '';
+      accounts.forEach(acc => {
+        const o = document.createElement('option');
+        o.value = acc; o.textContent = acc;
+        sel.appendChild(o);
+      });
+    });
+    // table
+    accounts.forEach(acc => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${acc.split('_').slice(-1)[0] || acc}</td>
+        <td><code>${acc}</code></td><td>BACKTEST</td>
+        <td><button class="danger" onclick="dropAccount('${acc}')">删除</button></td>`;
+      tb.appendChild(tr);
+    });
+    msg.style.display = 'none';
+    tbl.style.display = 'table';
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+// ---------- drop account ----------
+async function dropAccount(cookie) {
+  if (!confirm('确认删除账户 ' + cookie + '？')) return;
+  try {
+    const fd = new FormData();
+    fd.append('action', 'drop_account');
+    fd.append('account_cookie', cookie);
+    const r = await fetch('/qifis', { method: 'POST', body: fd });
+    const j = await r.json();
+    alert(j.res || JSON.stringify(j));
+    loadAccounts();
+  } catch(e) { alert('删除失败: ' + e.message); }
+}
+
+// ---------- account detail ----------
+async function loadAccountDetail() {
+  const acc = document.getElementById('detail-account').value;
+  const cards = document.getElementById('detail-cards');
+  cards.innerHTML = '<div class="loading">加载中…</div>';
+  try {
+    const [history, month] = await Promise.all([
+      api(`/qifi?action=acchistory&account_cookie=${encodeURIComponent(acc)}`),
+      api(`/qifi?action=monthprofit&account_cookie=${encodeURIComponent(acc)}`)
+    ]);
+    const assets = history.res || {};
+    const profits = month.res || {};
+    const dates = Object.keys(assets);
+    const latest = dates.length ? assets[dates[dates.length-1]] : 0;
+    const first  = dates.length ? assets[dates[0]] : 0;
+    const totalProfit = Object.values(profits).reduce((s,v) => s+(v||0), 0);
+    cards.innerHTML = `
+      <div class="card"><div class="label">最新权益</div><div class="value">¥${(latest||0).toFixed(2)}</div></div>
+      <div class="card"><div class="label">初始权益</div><div class="value">¥${(first||0).toFixed(2)}</div></div>
+      <div class="card"><div class="label">总盈亏</div><div class="value ${totalProfit>=0?'positive':'negative'}">${totalProfit>=0?'+':''}¥${totalProfit.toFixed(2)}</div></div>
+      <div class="card"><div class="label">账户</div><div class="value" style="font-size:14px">${acc}</div></div>`;
+  } catch(e) {
+    cards.innerHTML = '<div class="msg">加载失败: ' + e.message + '</div>';
+  }
+}
+
+// ---------- holdings ----------
+async function loadHoldings() {
+  const acc = document.getElementById('holdings-account').value;
+  const day = document.getElementById('holdings-day').value;
+  if (!day) { alert('请输入交易日'); return; }
+  const msg = document.getElementById('holdings-msg');
+  const tbl = document.getElementById('holdings-table');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  tbl.style.display = 'none';
+  try {
+    const data = await api(`/qifi?action=holdingpanel&account_cookie=${encodeURIComponent(acc)}&trading_day=${encodeURIComponent(day)}`);
+    const rows = data.res || [];
+    if (!rows.length) { msg.textContent = '无持仓数据'; return; }
+    const tb = tbl.querySelector('tbody');
+    tb.innerHTML = '';
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><code>${r.instrument_id||r.code||''}</code></td>
+        <td><span class="badge badge-${(r.direction||'').toLowerCase()}">${r.direction||''}</span></td>
+        <td>${r.open_price||''}</td><td>${r.volume||''}</td><td>${r.trade_date_time||r.trading_day||day}</td>`;
+      tb.appendChild(tr);
+    });
+    msg.style.display = 'none';
+    tbl.style.display = 'table';
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+// ---------- trades ----------
+async function loadTrades() {
+  const acc = document.getElementById('trade-account').value;
+  const msg = document.getElementById('trade-msg');
+  const tbl = document.getElementById('trade-table');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  tbl.style.display = 'none';
+  try {
+    const data = await api(`/qifi?action=historytrade&account_cookie=${encodeURIComponent(acc)}`);
+    const rows = data.res || [];
+    if (!rows.length) { msg.textContent = '无交易记录'; return; }
+    const tb = tbl.querySelector('tbody');
+    tb.innerHTML = '';
+    rows.slice(0, 100).forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${r.datetime||''}</td>
+        <td><code>${r.code||r.instrument_id||''}</code></td>
+        <td><span class="badge badge-${(r.direction||'').toLowerCase()}">${r.direction||''}</span></td>
+        <td><span class="badge badge-${(r.offset||'').toLowerCase()}">${r.offset||''}</span></td>
+        <td>${r.price||''}</td><td>${r.volume||''}</td><td>${r.commission||0}</td>`;
+      tb.appendChild(tr);
+    });
+    msg.style.display = 'none';
+    tbl.style.display = 'table';
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+// ---------- profit ----------
+async function loadProfit() {
+  const acc = document.getElementById('profit-account').value;
+  const cards = document.getElementById('profit-cards');
+  cards.innerHTML = '<div class="loading">加载中…</div>';
+  try {
+    const data = await api(`/qifi?action=monthprofit&account_cookie=${encodeURIComponent(acc)}`);
+    const profits = data.res || {};
+    const entries = Object.entries(profits).sort();
+    const months = entries.map(([k]) => k);
+    const values = entries.map(([,v]) => v||0);
+    const total = values.reduce((s,v) => s+v, 0);
+    const positive = values.filter(v => v>0).reduce((s,v) => s+v, 0);
+    const negative = values.filter(v => v<0).reduce((s,v) => s+v, 0);
+    cards.innerHTML = `
+      <div class="card"><div class="label">总盈亏</div><div class="value ${total>=0?'positive':'negative'}">${total>=0?'+':''}¥${total.toFixed(2)}</div></div>
+      <div class="card"><div class="label">盈利月份</div><div class="value positive">¥${positive.toFixed(2)}</div></div>
+      <div class="card"><div class="label">亏损月份</div><div class="value negative">¥${negative.toFixed(2)}</div></div>
+      <div class="card"><div class="label">盈利月份数</div><div class="value">${values.filter(v=>v>0).length} / ${values.length}</div></div>`;
+    drawProfitChart(months, values);
+  } catch(e) {
+    cards.innerHTML = '<div class="msg">加载失败: ' + e.message + '</div>';
+  }
+}
+
+// ---------- simple bar chart ----------
+function drawProfitChart(labels, values) {
+  const canvas = document.getElementById('profit-chart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.parentElement.offsetWidth - 32;
+  canvas.width = W;
+  const H = 200;
+  const pad = { t: 20, r: 20, b: 60, l: 60 };
+  const cw = W - pad.l - pad.r;
+  const ch = H - pad.t - pad.b;
+  const maxV = Math.max(...values.map(Math.abs), 1);
+  ctx.clearRect(0, 0, W, H);
+  // grid
+  ctx.strokeStyle = '#2a2d3a'; ctx.lineWidth = 1;
+  ctx.font = '11px monospace'; ctx.fillStyle = '#555'; ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + ch * i / 4;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + cw, y); ctx.stroke();
+    const label = ((4-i)/4 * maxV).toFixed(0);
+    ctx.fillText(label, pad.l - 6, y + 4);
+  }
+  // zero line
+  const zeroY = pad.t + ch * (maxV) / (2*maxV);
+  ctx.strokeStyle = '#444'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(pad.l, zeroY); ctx.lineTo(pad.l + cw, zeroY); ctx.stroke();
+  // bars
+  const bw = Math.max(4, cw / values.length - 4);
+  values.forEach((v, i) => {
+    const barH = (Math.abs(v) / maxV) * (ch / 2);
+    const x = pad.l + i * (cw / values.length) + (cw / values.length - bw) / 2;
+    const y = v >= 0 ? zeroY - barH : zeroY;
+    ctx.fillStyle = v >= 0 ? '#4caf50' : '#f44336';
+    ctx.fillRect(x, y, bw, barH);
+    if (i % Math.ceil(values.length / 12) === 0) {
+      ctx.save();
+      ctx.fillStyle = '#555';
+      ctx.textAlign = 'center';
+      const shortLabel = labels[i].substring(5, 10);
+      ctx.fillText(shortLabel, x + bw/2, H - pad.b + 16);
+      ctx.restore();
+    }
+  });
+}
+
+// ---------- portfolios ----------
+async function loadPortfolios() {
+  const msg = document.getElementById('portfolio-msg');
+  const tbl = document.getElementById('portfolio-table');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  tbl.style.display = 'none';
+  try {
+    const data = await api('/qifis?action=portfoliolist');
+    const rows = data.res || [];
+    if (!rows.length) { msg.textContent = '暂无投资组合'; return; }
+    const tb = tbl.querySelector('tbody');
+    tb.innerHTML = '';
+    rows.forEach(p => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><code>${p}</code></td><td><a href="javascript:void(0)" onclick="loadPortfolioDetail('${p}')">查看详情</a></td>`;
+      tb.appendChild(tr);
+    });
+    msg.style.display = 'none';
+    tbl.style.display = 'table';
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+async function loadPortfolioDetail(portfolio) {
+  try {
+    const data = await api(`/qifis?action=accountinportfolio&portfolio=${encodeURIComponent(portfolio)}`);
+    alert('组合 ' + portfolio + ' 详情：\n' + JSON.stringify(data.res || data, null, 2));
+  } catch(e) { alert('加载失败: ' + e.message); }
+}
+
+// ---------- init ----------
+loadAccounts();
+loadPortfolios();
+</script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实时账户管理 - QUANTAXIS</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1117;color:#e4e4e4;font-size:14px}
+a{color:#00d4ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.back{padding:16px 24px;background:#1a1d27;border-bottom:1px solid #2a2d3a}
+.back a{color:#888;font-size:13px}
+.layout{display:flex;min-height:calc(100vh - 53px)}
+.sidebar{width:220px;background:#1a1d27;border-right:1px solid #2a2d3a;padding:20px 0;flex-shrink:0}
+.sidebar h3{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#555;padding:0 20px 10px}
+.sidebar a{display:block;padding:10px 20px;color:#aaa;font-size:14px;cursor:pointer;border-left:3px solid transparent}
+.sidebar a:hover{background:#22253a;color:#e4e4e4}
+.sidebar a.active{border-left-color:#00d4ff;background:#22253a;color:#00d4ff}
+.main{flex:1;padding:24px;overflow:auto}
+.section{display:none}
+.section.active{display:block}
+.section-title{font-size:18px;color:#e4e4e4;margin-bottom:20px;padding-bottom:10px;border-bottom:1px solid #2a2d3a}
+table{width:100%;border-collapse:collapse;background:#1a1d27;border-radius:8px;overflow:hidden}
+th,td{padding:10px 16px;text-align:left;border-bottom:1px solid #2a2d3a}
+th{background:#22253a;color:#888;font-weight:500;font-size:12px;text-transform:uppercase}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#22253a}
+.card{background:#1a1d27;border:1px solid #2a2d3a;border-radius:10px;padding:20px}
+.card h3{color:#888;font-size:12px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:24px}
+.value{font-size:28px;font-weight:600;color:#00d4ff}
+.value.positive{color:#4caf50}
+.value.negative{color:#f44336}
+select,input,button{background:#22253a;border:1px solid #2a2d3a;color:#e4e4e4;padding:8px 12px;border-radius:6px;font-size:13px;outline:none}
+select:focus,input:focus{border-color:#00d4ff}
+button{background:#00d4ff;color:#0f1117;border:none;cursor:pointer;font-weight:600}
+button:hover{background:#00bce6}
+button.danger{background:#f44336;color:#fff}
+button.danger:hover{background:#d32f2f}
+.toolbar{margin-bottom:20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.msg{padding:12px 16px;background:#22253a;border-radius:6px;margin-bottom:16px;color:#888;font-size:13px}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.badge-buy{background:#4caf5022;color:#4caf50}
+.badge-sell{background:#f4433622;color:#f44336}
+.loading{text-align:center;padding:40px;color:#555}
+.alert{padding:12px 16px;background:#ff980022;border:1px solid #ff980044;border-radius:8px;margin-bottom:16px;color:#ff9800;font-size:13px}
+.alert p{margin-bottom:4px}
+</style>
+</head>
+<body>
+
+<div class="back">
+  <a href="/">&larr; 返回首页</a>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+    <h3>实时账户</h3>
+    <a class="active" data-sec="overview">账户概览</a>
+    <a data-sec="portfolios">投资组合</a>
+  </div>
+
+  <div class="main">
+
+    <div class="alert">
+      <p>⚠ 实时账户模块使用 <strong>REALTIME</strong> 模型，数据来源于实盘对接接口。</p>
+      <p>账户操作（删除等）会同步影响实时交易连接，请谨慎操作。</p>
+    </div>
+
+    <div class="section active" id="sec-overview">
+      <div class="section-title">实时账户列表</div>
+      <div class="toolbar">
+        <button onclick="loadAccounts()">🔄 刷新</button>
+      </div>
+      <div id="acc-msg" class="msg" style="display:none"></div>
+      <table id="acc-table" style="display:none">
+        <thead><tr><th>账户 Cookie</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="section" id="sec-portfolios">
+      <div class="section-title">投资组合</div>
+      <div class="toolbar">
+        <select id="pf-account"></select>
+        <button onclick="loadPortfolio()">查询组合账户</button>
+      </div>
+      <div id="pf-msg" class="msg" style="display:none"></div>
+      <div id="pf-accounts" class="cards"></div>
+      <div id="pf-detail-wrap" style="margin-top:16px"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ---------- nav ----------
+document.querySelectorAll('.sidebar a[data-sec]').forEach(a => {
+  a.addEventListener('click', () => {
+    document.querySelectorAll('.sidebar a').forEach(x => x.classList.remove('active'));
+    a.classList.add('active');
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.getElementById('sec-' + a.dataset.sec).classList.add('active');
+  });
+});
+
+async function api(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + await r.text());
+  return r.json();
+}
+
+// ---------- load accounts ----------
+async function loadAccounts() {
+  const msg = document.getElementById('acc-msg');
+  const tbl = document.getElementById('acc-table');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  tbl.style.display = 'none';
+  try {
+    const data = await api('/qifirealtime?action=accountlist');
+    const accounts = data.res || [];
+    const pfSelect = document.getElementById('pf-account');
+    pfSelect.innerHTML = '';
+    if (!accounts.length) {
+      msg.textContent = '暂无实时账户（请确保已连接实盘终端）';
+      return;
+    }
+    accounts.forEach(acc => {
+      const o = document.createElement('option');
+      o.value = acc; o.textContent = acc;
+      pfSelect.appendChild(o);
+    });
+    const tb = tbl.querySelector('tbody');
+    tb.innerHTML = '';
+    accounts.forEach(acc => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><code>${acc}</code></td>
+        <td><button class="danger" onclick="dropAccount('${acc}')">删除</button></td>`;
+      tb.appendChild(tr);
+    });
+    msg.style.display = 'none';
+    tbl.style.display = 'table';
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+// ---------- drop account ----------
+async function dropAccount(cookie) {
+  if (!confirm('确认删除实时账户 ' + cookie + '？这会影响实盘连接！')) return;
+  try {
+    const fd = new FormData();
+    fd.append('action', 'drop_account');
+    fd.append('account_cookie', cookie);
+    const r = await fetch('/qifirealtime', { method: 'POST', body: fd });
+    const j = await r.json();
+    alert(j.res || JSON.stringify(j));
+    loadAccounts();
+  } catch(e) { alert('删除失败: ' + e.message); }
+}
+
+// ---------- portfolios ----------
+async function loadPortfolio() {
+  const acc = document.getElementById('pf-account').value;
+  const msg = document.getElementById('pf-msg');
+  const wrap = document.getElementById('pf-accounts');
+  const detail = document.getElementById('pf-detail-wrap');
+  msg.style.display = 'block'; msg.textContent = '加载中…';
+  wrap.innerHTML = ''; detail.innerHTML = '';
+  try {
+    const data = await api(`/qifirealtime?action=accountinportfolio&portfolio=${encodeURIComponent(acc)}`);
+    const rows = data.res || [];
+    if (!rows.length) { msg.textContent = '无组合数据'; return; }
+    const codes = [...new Set(rows.map(r => r.user_id || r.account_cookie).filter(Boolean))];
+    msg.style.display = 'none';
+    wrap.innerHTML = `
+      <div class="card"><h3>组合名</h3><div class="value" style="font-size:18px">${acc}</div></div>
+      <div class="card"><h3>账户数</h3><div class="value">${codes.length}</div></div>
+      <div class="card"><h3>记录数</h3><div class="value">${rows.length}</div></div>`;
+    const tbl = document.createElement('table');
+    tbl.innerHTML = `<thead><tr><th>账户</th><th>余额</th><th>日期</th></tr></thead><tbody></tbody>`;
+    const tb = tbl.querySelector('tbody');
+    rows.slice(0, 50).forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><code>${r.user_id||r.account_cookie||''}</code></td>
+        <td>${r.balance||r.available||'—'}</td><td>${r.trading_day||''}</td>`;
+      tb.appendChild(tr);
+    });
+    detail.appendChild(tbl);
+  } catch(e) {
+    msg.textContent = '加载失败: ' + e.message;
+  }
+}
+
+// ---------- load portfoliolist ----------
+async function loadPortfolioList() {
+  try {
+    const data = await api('/qifirealtime?action=portfoliolist');
+    const portfolios = data.res || [];
+    const pfSelect = document.getElementById('pf-account');
+    pfSelect.innerHTML = '';
+    if (!portfolios.length) return;
+    portfolios.forEach(p => {
+      const o = document.createElement('option');
+      o.value = p; o.textContent = p;
+      pfSelect.appendChild(o);
+    });
+  } catch(e) {}
+}
+
+loadAccounts();
+loadPortfolioList();
+</script>
+</body>
+</html>

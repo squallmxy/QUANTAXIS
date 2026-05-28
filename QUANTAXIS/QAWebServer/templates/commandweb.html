@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>命令执行 - QUANTAXIS</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1117;color:#e4e4e4;font-size:14px}
+a{color:#00d4ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.back{padding:16px 24px;background:#1a1d27;border-bottom:1px solid #2a2d3a}
+.back a{color:#888;font-size:13px}
+.main{padding:24px;max-width:1000px}
+.section-title{font-size:18px;color:#e4e4e4;margin-bottom:20px;padding-bottom:10px;border-bottom:1px solid #2a2d3a}
+.card{background:#1a1d27;border:1px solid #2a2d3a;border-radius:10px;padding:24px;margin-bottom:20px}
+label{display:block;color:#888;font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px}
+textarea{width:100%;background:#0a0a0f;border:1px solid #2a2d3a;color:#aaa;padding:12px;border-radius:6px;font-size:13px;font-family:monospace;min-height:80px;resize:vertical;outline:none;line-height:1.6;box-sizing:border-box}
+textarea:focus{border-color:#00d4ff}
+button{background:#00d4ff;color:#0f1117;border:none;cursor:pointer;font-weight:600;padding:10px 24px;border-radius:6px;font-size:14px}
+button:hover{background:#00bce6}
+button:disabled{opacity:0.5;cursor:not-allowed}
+button.danger{background:#f44336;color:#fff}
+button.danger:hover{background:#d32f2f}
+.btn-row{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+.console{background:#0a0a0f;border:1px solid #2a2d3a;border-radius:8px;padding:16px;font-family:monospace;font-size:12px;color:#aaa;min-height:300px;max-height:500px;overflow:auto;white-space:pre-wrap;line-height:1.6}
+.console .line-ok{color:#4caf50}
+.console .line-err{color:#f44336}
+.console .line-info{color:#2196f3}
+.console .line-cmd{color:#00d4ff;font-weight:bold}
+.console .line-end{color:#ff9800}
+.status{padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;display:inline-block}
+.status-idle{background:#2a2d3a;color:#888}
+.status-connecting{background:#ff980022;color:#ff9800}
+.status-running{background:#4caf5022;color:#4caf50}
+.status-done{background:#00d4ff22;color:#00d4ff}
+.preset-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.preset{background:#22253a;border:1px solid #2a2d3a;color:#888;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;transition:all 0.2s}
+.preset:hover{background:#2a2d3a;color:#e4e4e4;border-color:#00d4ff}
+.preset.active{background:#00d4ff22;color:#00d4ff;border-color:#00d4ff}
+.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:16px}
+.help-item{background:#1a1d27;border:1px solid #2a2d3a;border-radius:8px;padding:16px}
+.help-item h4{color:#00d4ff;font-size:13px;font-family:monospace;margin-bottom:8px}
+.help-item p{color:#666;font-size:12px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<div class="back">
+  <a href="/">&larr; 返回首页</a>
+</div>
+
+<div class="main">
+  <div class="section-title">
+    命令执行
+    <span id="ws-status" class="status status-idle">未连接</span>
+  </div>
+
+  <div class="card">
+    <label>快速命令模板</label>
+    <div class="preset-row">
+      <span class="preset" onclick="usePreset('fetch_day', this)">日线数据</span>
+      <span class="preset" onclick="usePreset('fetch_min', this)">分钟数据</span>
+      <span class="preset" onclick="usePreset('backtest', this)">回测</span>
+      <span class="preset" onclick="usePreset('account_info', this)">账户信息</span>
+      <span class="preset" onclick="usePreset('portfolio', this)">组合查询</span>
+    </div>
+    <label>执行命令（每行一条）</label>
+    <textarea id="cmd-input" placeholder="输入命令，例如：
+quantaxis --fetch --code 000001.XSHG --start 2024-01-01 --end 2024-12-31"></textarea>
+    <div class="btn-row">
+      <button id="btn-run" onclick="runCommand()">▶ 执行</button>
+      <button class="danger" onclick="clearConsole()">清空输出</button>
+      <button onclick="copyOutput()">复制结果</button>
+    </div>
+  </div>
+
+  <div class="section-title">
+    控制台输出
+    <span id="line-count" style="font-size:12px;color:#555;font-weight:normal;margin-left:8px"></span>
+  </div>
+  <div class="console" id="console"></div>
+
+  <div class="card">
+    <label>常用命令参考</label>
+    <div class="help-grid">
+      <div class="help-item">
+        <h4>quantaxis --version</h4>
+        <p>查看 QUANTAXIS 版本信息</p>
+      </div>
+      <div class="help-item">
+        <h4>quantaxis --fetch --code 000001.XSHG</h4>
+        <p>获取股票日线数据（需指定起止日期）</p>
+      </div>
+      <div class="help-item">
+        <h4>quantaxis --backtest --strategy dual_thrust</h4>
+        <p>运行指定策略的回测</p>
+      </div>
+      <div class="help-item">
+        <h4>quantaxis --account --list</h4>
+        <p>列出所有本地账户</p>
+      </div>
+      <div class="help-item">
+        <h4>quantaxis --scheduler --status</h4>
+        <p>查看调度器状态</p>
+      </div>
+      <div class="help-item">
+        <h4>quantaxis --help</h4>
+        <p>查看所有可用命令</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let ws = null;
+let lineCount = 0;
+
+const PRESETS = {
+  fetch_day: 'quantaxis --fetch --code 000001.XSHG --start 2024-01-01 --end 2024-12-31',
+  fetch_min:  'quantaxis --fetch --code 000001.XSHG --start 2024-01-01 --end 2024-12-31 --freq 5min',
+  backtest:   'quantaxis --backtest --strategy dual_thrust --code a2009 --start 2024-01-01 --end 2024-12-31',
+  account_info: 'quantaxis --account --info',
+  portfolio:    'quantaxis --portfolio --list',
+};
+
+let activePreset = null;
+
+function usePreset(key, el) {
+  document.getElementById('cmd-input').value = PRESETS[key];
+  document.querySelectorAll('.preset').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  activePreset = key;
+}
+
+function setStatus(s) {
+  const el = document.getElementById('ws-status');
+  el.textContent = s;
+  const map = {
+    '未连接': 'status-idle',
+    '连接中': 'status-connecting',
+    '运行中': 'status-running',
+    '已结束': 'status-done',
+  };
+  el.className = 'status ' + (map[s] || 'status-idle');
+  document.getElementById('btn-run').disabled = (s === '连接中' || s === '运行中');
+}
+
+function log(text, type='') {
+  const con = document.getElementById('console');
+  const span = document.createElement('span');
+  span.className = 'line-' + type;
+  span.textContent = text + '\n';
+  con.appendChild(span);
+  con.scrollTop = con.scrollHeight;
+  lineCount++;
+  document.getElementById('line-count').textContent = lineCount + ' 行';
+}
+
+function clearConsole() {
+  document.getElementById('console').innerHTML = '';
+  lineCount = 0;
+  document.getElementById('line-count').textContent = '';
+}
+
+function copyOutput() {
+  navigator.clipboard.writeText(document.getElementById('console').textContent)
+    .then(() => alert('已复制到剪贴板'));
+}
+
+function runCommand() {
+  const cmd = document.getElementById('cmd-input').value.trim();
+  if (!cmd) { alert('请输入命令'); return; }
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.close();
+  }
+  log('▶ ' + cmd, 'cmd');
+  setStatus('连接中');
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/command/runws');
+  ws.onopen = () => {
+    setStatus('运行中');
+    log('[连接已建立]', 'info');
+    ws.send(cmd);
+  };
+  ws.onmessage = (evt) => {
+    try {
+      const data = typeof evt.data === 'string' ? JSON.parse(evt.data) : evt.data;
+      if (typeof data === 'object') {
+        log(JSON.stringify(data), '');
+      } else {
+        log(String(evt.data), '');
+      }
+    } catch {
+      const text = String(evt.data);
+      if (text.includes('success') || text.includes('完成')) {
+        log(text, 'ok');
+      } else if (text.includes('fail') || text.includes('error') || text.includes('Error')) {
+        log(text, 'err');
+      } else {
+        log(text, '');
+      }
+    }
+  };
+  ws.onerror = () => {
+    log('[WebSocket 错误]', 'err');
+    setStatus('已结束');
+  };
+  ws.onclose = () => {
+    log('[连接已关闭] 命令执行完毕', 'end');
+    setStatus('已结束');
+  };
+}
+
+window.addEventListener('beforeunload', () => { if (ws) ws.close(); });
+</script>
+</body>
+</html>

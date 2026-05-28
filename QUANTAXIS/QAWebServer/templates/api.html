@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API 调试工具 - QUANTAXIS</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1117;color:#e4e4e4;font-size:14px}
+a{color:#00d4ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.back{padding:16px 24px;background:#1a1d27;border-bottom:1px solid #2a2d3a}
+.back a{color:#888;font-size:13px}
+.layout{display:flex;min-height:calc(100vh - 53px)}
+.sidebar{width:240px;background:#1a1d27;border-right:1px solid #2a2d3a;padding:20px 0;flex-shrink:0;overflow-y:auto}
+.sidebar h3{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#555;padding:0 16px 8px}
+.endpoint{display:block;padding:8px 16px;color:#aaa;font-size:13px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid transparent}
+.endpoint:hover{background:#22253a;color:#e4e4e4}
+.endpoint.active{border-left-color:#00d4ff;background:#22253a;color:#00d4ff}
+.main{flex:1;padding:24px;display:flex;flex-direction:column;gap:20px;overflow:hidden}
+.row{display:flex;gap:16px;align-items:flex-start}
+.col{flex:1;min-width:0}
+.col-narrow{flex:0 0 300px}
+.section-title{font-size:16px;color:#e4e4e4;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #2a2d3a}
+.card{background:#1a1d27;border:1px solid #2a2d3a;border-radius:10px;padding:16px}
+label{display:block;color:#888;font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px}
+input,select{width:100%;background:#22253a;border:1px solid #2a2d3a;color:#e4e4e4;padding:8px 12px;border-radius:6px;font-size:13px;outline:none;font-family:monospace}
+input:focus,select:focus{border-color:#00d4ff}
+textarea{width:100%;background:#0a0a0f;border:1px solid #2a2d3a;color:#aaa;padding:12px;border-radius:6px;font-size:12px;font-family:monospace;min-height:200px;resize:vertical;outline:none;line-height:1.6;box-sizing:border-box}
+textarea:focus{border-color:#00d4ff}
+button{background:#00d4ff;color:#0f1117;border:none;cursor:pointer;font-weight:600;padding:8px 20px;border-radius:6px;font-size:13px}
+button:hover{background:#00bce6}
+button:disabled{opacity:0.5;cursor:not-allowed}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap}
+pre{background:#0a0a0f;border:1px solid #2a2d3a;border-radius:8px;padding:12px;font-size:12px;font-family:monospace;color:#aaa;min-height:200px;max-height:500px;overflow:auto;white-space:pre-wrap;line-height:1.6;margin:0}
+pre.error{color:#f44336;border-color:#f4433644}
+pre.ok{color:#4caf50;border-color:#4caf5044}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.badge-get{background:#2196f322;color:#2196f3}
+.badge-post{background:#ff980022;color:#ff9800}
+.req-row{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.req-row .method{font-size:11px;font-weight:bold;padding:2px 8px;border-radius:4px;min-width:50px;text-align:center}
+.req-row .url{flex:1;font-family:monospace;font-size:13px;color:#00d4ff;word-break:break-all}
+.req-info{font-size:12px;color:#666;margin-bottom:16px;line-height:1.6}
+.req-info code{color:#00d4ff;font-size:11px}
+.req-info p{margin-bottom:4px}
+</style>
+</head>
+<body>
+
+<div class="back">
+  <a href="/">&larr; 返回首页</a>
+</div>
+
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+
+  <div class="main">
+    <div class="req-row">
+      <span class="method badge-get">GET</span>
+      <input id="req-url" type="text" placeholder="/qifis?action=accountlist" style="flex:1;font-size:14px;padding:10px">
+    </div>
+    <div class="req-info" id="req-info"></div>
+    <div class="btn-row">
+      <button id="btn-send" onclick="sendRequest()">▶ 发送请求</button>
+      <button onclick="formatJson()">格式化 JSON</button>
+      <button onclick="copyResponse()">复制响应</button>
+      <button onclick="clearResponse()" style="background:#333;color:#aaa">清空</button>
+    </div>
+    <div style="margin-top:8px">
+      <div class="section-title">响应结果 <span id="resp-status" style="font-size:12px;color:#666;font-weight:normal"></span></div>
+      <pre id="response">等待发送请求…</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const API_LIST = [
+  { method: 'GET', path: '/', desc: '首页 JSON 元信息', params: [], example: '/' },
+  { method: 'GET', path: '/user', desc: '用户信息', params: [], example: '/user' },
+  { method: 'GET', path: '/qifis?action=accountlist', desc: 'QIFI 账户列表', params: [], example: '/qifis?action=accountlist' },
+  { method: 'GET', path: '/qifis?action=portfoliolist', desc: 'QIFI 投资组合列表', params: [], example: '/qifis?action=portfoliolist' },
+  { method: 'GET', path: '/qifi?action=acchistory&account_cookie=', desc: '账户权益历史 (需指定 account_cookie)', params: ['account_cookie'], example: '/qifi?action=acchistory&account_cookie=test' },
+  { method: 'GET', path: '/qifi?action=monthprofit&account_cookie=', desc: '月度盈亏 (需指定 account_cookie)', params: ['account_cookie'], example: '/qifi?action=monthprofit&account_cookie=test' },
+  { method: 'GET', path: '/qifi?action=historytrade&account_cookie=', desc: '交易历史 (需指定 account_cookie)', params: ['account_cookie'], example: '/qifi?action=historytrade&account_cookie=test' },
+  { method: 'GET', path: '/scheduler/query?action=queryall', desc: '查询所有调度任务', params: [], example: '/scheduler/query?action=queryall' },
+  { method: 'GET', path: '/scheduler/map?job_id=&action=add', desc: '添加调度任务 (需指定 job_id)', params: ['job_id'], example: '/scheduler/map?job_id=job_001&action=add' },
+  { method: 'GET', path: '/scheduler/map?job_id=&action=remove', desc: '移除调度任务 (需指定 job_id)', params: ['job_id'], example: '/scheduler/map?job_id=job_001&action=remove' },
+];
+
+function buildSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.innerHTML = '';
+  API_LIST.forEach((ep, i) => {
+    const a = document.createElement('a');
+    a.href = 'javascript:void(0)';
+    a.className = 'endpoint' + (i === 0 ? ' active' : '');
+    a.dataset.idx = i;
+    a.innerHTML = `<span class="badge badge-${ep.method.toLowerCase()}" style="margin-right:6px">${ep.method}</span>${ep.path.split('?')[0]}`;
+    a.title = ep.desc;
+    a.addEventListener('click', () => selectEndpoint(i));
+    sb.appendChild(a);
+  });
+}
+
+let selectedEndpoint = 0;
+
+function selectEndpoint(idx) {
+  selectedEndpoint = idx;
+  document.querySelectorAll('.endpoint').forEach((e, i) => {
+    e.classList.toggle('active', i === idx);
+  });
+  const ep = API_LIST[idx];
+  document.getElementById('req-url').value = ep.example;
+  const info = document.getElementById('req-info');
+  info.innerHTML = `<p><strong>${ep.desc}</strong></p>
+    <p>方法: <code>${ep.method}</code> | 参数: ${ep.params.length ? ep.params.map(p => `<code>${p}</code>`).join(', ') : '无'}</p>
+    <p>完整请求示例: <code>${location.protocol}//${location.host}${ep.example}</code></p>`;
+}
+
+async function sendRequest() {
+  const url = document.getElementById('req-url').value.trim();
+  if (!url) { alert('请输入 URL'); return; }
+  const fullUrl = url.startsWith('http') ? url : location.protocol + '//' + location.host + url;
+  const pre = document.getElementById('response');
+  const status = document.getElementById('resp-status');
+  pre.textContent = '加载中…';
+  pre.className = '';
+  status.textContent = '';
+  try {
+    const start = Date.now();
+    const r = await fetch(fullUrl);
+    const elapsed = Date.now() - start;
+    status.textContent = `${r.status} ${r.statusText} · ${elapsed}ms`;
+    const ct = r.headers.get('content-type') || '';
+    let text;
+    if (ct.includes('json')) {
+      const j = await r.json();
+      text = JSON.stringify(j, null, 2);
+      pre.className = 'ok';
+    } else {
+      text = await r.text();
+      pre.className = '';
+    }
+    pre.textContent = text;
+  } catch(e) {
+    pre.textContent = '请求失败: ' + e.message;
+    pre.className = 'error';
+    status.textContent = 'ERROR';
+  }
+}
+
+function formatJson() {
+  const pre = document.getElementById('response');
+  try {
+    const j = JSON.parse(pre.textContent);
+    pre.textContent = JSON.stringify(j, null, 2);
+    pre.className = 'ok';
+  } catch {}
+}
+
+function copyResponse() {
+  const text = document.getElementById('response').textContent;
+  navigator.clipboard.writeText(text).then(() => alert('已复制到剪贴板'));
+}
+
+function clearResponse() {
+  document.getElementById('response').textContent = '等待发送请求…';
+  document.getElementById('response').className = '';
+  document.getElementById('resp-status').textContent = '';
+}
+
+document.getElementById('req-url').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendRequest();
+});
+
+buildSidebar();
+selectEndpoint(0);
+</script>
+</body>
+</html>
